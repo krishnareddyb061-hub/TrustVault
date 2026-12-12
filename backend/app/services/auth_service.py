@@ -2,9 +2,16 @@
 
 import hmac
 import os
+import base64
+import hashlib
+import hmac
+import secrets
+import struct
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -387,3 +394,210 @@ class AuthService:
             "User logged out",
             extra={"extra_fields": {"user_id": str(session.user_id)}},
         )
+
+    @staticmethod
+    def change_password(
+        db: Session,
+        *,
+        user: User,
+        current_session: SessionModel,
+        current_password: str,
+        new_password: str,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        request_id: str | None = None,
+    ) -> int:
+        """Verify current Argon2id hash, rotate passphrase, and revoke older sessions."""
+        if not verify_password(current_password, user.password_hash):
+            AuditChainService.append_event(
+                db,
+                action="PASSWORD_CHANGE_FAILED",
+                resource_type="user",
+                resource_id=user.id,
+                actor_id=user.id,
+                outcome="FAILURE",
+                ip_address=ip_address,
+                user_agent=user_agent,
+                request_id=request_id,
+                metadata={"reason": "invalid_current_password"},
+                commit=True,
+            )
+            raise InvalidCredentialsError("Current password is incorrect.")
+
+        now = datetime.now(timezone.utc)
+        user.password_hash = hash_password(new_password)
+
+        other_sessions = list(
+            db.execute(
+                select(SessionModel).where(
+                    SessionModel.user_id == user.id,
+                    SessionModel.id != current_session.id,
+                    SessionModel.is_active.is_(True),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for sess in other_sessions:
+            SessionRepository.revoke(db, sess, now)
+
+        AuditChainService.append_event(
+            db,
+            action="PASSWORD_CHANGED",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            outcome="SUCCESS",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+            metadata={"revoked_sessions": len(other_sessions)},
+            commit=False,
+        )
+        db.commit()
+        return len(other_sessions)
+
+    @staticmethod
+    def _verify_totp(secret_b32: str, code: str, *, window: int = 1) -> bool:
+        """Verify a 6-digit RFC 6238 TOTP code with +-1 30s time-step skew."""
+        cleaned = code.strip().replace(" ", "")
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            return False
+        key = base64.b32decode(secret_b32.upper(), casefold=True)
+        counter = int(time.time() // 30)
+        for offset in range(-window, window + 1):
+            msg = struct.pack(">Q", counter + offset)
+            digest = hmac.new(key, msg, hashlib.sha1).digest()
+            pos = digest[-1] & 0x0F
+            truncated = struct.unpack(">I", digest[pos : pos + 4])[0] & 0x7FFFFFFF
+            otp = f"{truncated % 1_000_000:06d}"
+            if hmac.compare_digest(otp, cleaned):
+                return True
+        return False
+
+    @staticmethod
+    def enroll_mfa(
+        db: Session,
+        *,
+        user: User,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        request_id: str | None = None,
+    ) -> tuple[str, str]:
+        """Generate and store a new TOTP secret for the authenticated user."""
+        secret_b32 = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        user.totp_secret = secret_b32
+        user.mfa_enabled = False
+        AuditChainService.append_event(
+            db,
+            action="MFA_ENROLLED",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            outcome="SUCCESS",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+            commit=False,
+        )
+        db.commit()
+        label = quote(f"TrustVault:{user.email}")
+        uri = f"otpauth://totp/{label}?secret={secret_b32}&issuer=TrustVault&digits=6&period=30"
+        return secret_b32, uri
+
+    @staticmethod
+    def verify_mfa(
+        db: Session,
+        *,
+        user: User,
+        code: str,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        """Verify a 6-digit TOTP code and enable MFA on the user account."""
+        if not user.totp_secret or not AuthService._verify_totp(user.totp_secret, code):
+            AuditChainService.append_event(
+                db,
+                action="MFA_VERIFY_FAILED",
+                resource_type="user",
+                resource_id=user.id,
+                actor_id=user.id,
+                outcome="FAILURE",
+                ip_address=ip_address,
+                user_agent=user_agent,
+                request_id=request_id,
+                commit=True,
+            )
+            raise InvalidCredentialsError("Invalid TOTP verification code.")
+
+        user.mfa_enabled = True
+        AuditChainService.append_event(
+            db,
+            action="MFA_VERIFIED",
+            resource_type="user",
+            resource_id=user.id,
+            actor_id=user.id,
+            outcome="SUCCESS",
+            ip_address=ip_address,
+            user_agent=user_agent,
+            request_id=request_id,
+            commit=False,
+        )
+        db.commit()
+
+    @staticmethod
+    def list_active_sessions(db: Session, *, user_id: uuid.UUID) -> list[SessionModel]:
+        """List all active, non-expired sessions for the authenticated user."""
+        now = datetime.now(timezone.utc)
+        return list(
+            db.execute(
+                select(SessionModel)
+                .where(
+                    SessionModel.user_id == user_id,
+                    SessionModel.is_active.is_(True),
+                    SessionModel.revoked_at.is_(None),
+                    SessionModel.expires_at > now,
+                )
+                .order_by(SessionModel.last_activity_at.desc())
+            )
+            .scalars()
+            .all()
+        )
+
+    @staticmethod
+    def revoke_session_by_id(
+        db: Session,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        """Revoke a specific session belonging to the authenticated user."""
+        target = db.execute(
+            select(SessionModel).where(
+                SessionModel.id == session_id,
+                SessionModel.user_id == user_id,
+            )
+        ).scalar_one_or_none()
+        if target is None:
+            raise NotFoundError("Session not found.")
+
+        now = datetime.now(timezone.utc)
+        if target.is_active:
+            SessionRepository.revoke(db, target, now)
+            AuditChainService.append_event(
+                db,
+                action="AUTH_SESSION_REVOKED",
+                resource_type="session",
+                resource_id=target.id,
+                actor_id=user_id,
+                outcome="SUCCESS",
+                ip_address=ip_address,
+                user_agent=user_agent,
+                request_id=request_id,
+                commit=False,
+            )
+            db.commit()

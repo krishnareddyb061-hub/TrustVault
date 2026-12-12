@@ -45,7 +45,7 @@ def test_alembic_upgrade_and_downgrade_disposable_postgres() -> None:
             mig_ctx = MigrationContext.configure(
                 conn, opts={"version_table_schema": schema_name}
             )
-            assert mig_ctx.get_current_revision() == "0006_granular_share_permissions"
+            assert mig_ctx.get_current_revision() == "0008_user_preferences"
 
             inspector = inspect(conn)
             audit_cols = {c["name"] for c in inspector.get_columns("audit_logs", schema=schema_name)}
@@ -144,7 +144,7 @@ def test_alembic_upgrade_and_downgrade_disposable_postgres() -> None:
             mig_ctx = MigrationContext.configure(
                 conn, opts={"version_table_schema": schema_name}
             )
-            assert mig_ctx.get_current_revision() == "0006_granular_share_permissions"
+            assert mig_ctx.get_current_revision() == "0008_user_preferences"
     finally:
         scoped_engine.dispose()
         if prev_db_url is None:

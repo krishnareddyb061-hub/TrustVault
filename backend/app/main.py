@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.audit import router as audit_router
-from app.api.auth import router as auth_router
+from app.api.auth import router as auth_router, users_router
 from app.api.documents import router as documents_router
 from app.api.notifications import router as notifications_router
 from app.api.shares import router as shares_router
@@ -50,6 +50,7 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(auth_router)
+app.include_router(users_router)
 app.include_router(shares_router)
 app.include_router(shared_alias_router)
 app.include_router(documents_router)

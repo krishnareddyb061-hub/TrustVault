@@ -1,5 +1,7 @@
 """Authentication and session management API endpoints."""
 
+import uuid
+
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -19,16 +21,22 @@ from app.repositories.session_repository import SessionRepository
 from app.schemas.auth import (
     AuthSessionResponse,
     AuthUserResponse,
+    ChangePasswordRequest,
     CsrfTokenResponse,
     LoginRequest,
     LoginResponse,
     MeResponse,
+    MfaEnrollResponse,
+    MfaVerifyRequest,
     RegisterRequest,
     RegisterResponse,
+    UpdateUserPreferencesRequest,
+    UserPreferencesResponse,
 )
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+users_router = APIRouter(prefix="/api/users", tags=["Users"])
 
 
 def _set_auth_cookies(
@@ -198,6 +206,144 @@ def tab_close(
         request_id=request_id_ctx.get(),
     )
     return {"message": "Tab close recorded."}
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK)
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    _csrf: None = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Verify current Argon2id passphrase, rotate to new passphrase, and revoke older sessions."""
+    user, session = auth_context
+    revoked_count = AuthService.change_password(
+        db,
+        user=user,
+        current_session=session,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        request_id=request_id_ctx.get(),
+    )
+    return {
+        "message": "Password rotated successfully. Older sessions have been revoked.",
+        "revoked_sessions": revoked_count,
+    }
+
+
+@router.post("/mfa/enroll", response_model=MfaEnrollResponse, status_code=status.HTTP_200_OK)
+def enroll_mfa(
+    request: Request,
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    _csrf: None = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> MfaEnrollResponse:
+    """Generate and store a server-side TOTP secret for the authenticated user."""
+    user, _session = auth_context
+    secret, uri = AuthService.enroll_mfa(
+        db,
+        user=user,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        request_id=request_id_ctx.get(),
+    )
+    return MfaEnrollResponse(secret=secret, provisioning_uri=uri)
+
+
+@router.post("/mfa/verify", status_code=status.HTTP_200_OK)
+def verify_mfa(
+    payload: MfaVerifyRequest,
+    request: Request,
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    _csrf: None = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Verify a 6-digit TOTP code and enable MFA on the authenticated user's account."""
+    user, _session = auth_context
+    AuthService.verify_mfa(
+        db,
+        user=user,
+        code=payload.code,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        request_id=request_id_ctx.get(),
+    )
+    return {"message": "Multi-Factor Authentication (TOTP) verified and enabled.", "mfa_enabled": True}
+
+
+@router.get("/sessions", status_code=status.HTTP_200_OK)
+def list_sessions(
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """List all active server-side sessions for the authenticated user."""
+    user, current_session = auth_context
+    sessions = AuthService.list_active_sessions(db, user_id=user.id)
+    return {
+        "items": [AuthSessionResponse.model_validate(s) for s in sessions],
+        "current_session_id": str(current_session.id),
+    }
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_200_OK)
+def revoke_session(
+    session_id: uuid.UUID,
+    request: Request,
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    _csrf: None = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Revoke a specific session belonging to the authenticated user."""
+    user, _current_session = auth_context
+    AuthService.revoke_session_by_id(
+        db,
+        user_id=user.id,
+        session_id=session_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        request_id=request_id_ctx.get(),
+    )
+    return {"message": "Session revoked."}
+
+
+@users_router.get("/me/preferences", response_model=UserPreferencesResponse, status_code=status.HTTP_200_OK)
+def get_my_preferences(
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+) -> UserPreferencesResponse:
+    """Return notification and privacy preferences for the authenticated user."""
+    user, _session = auth_context
+    prefs = user.preferences or {}
+    return UserPreferencesResponse(
+        security_alerts=bool(prefs.get("security_alerts", True)),
+        share_notifications=bool(prefs.get("share_notifications", True)),
+        hide_email_in_audits=bool(prefs.get("hide_email_in_audits", False)),
+        require_mfa_for_external_shares=bool(prefs.get("require_mfa_for_external_shares", False)),
+    )
+
+
+@users_router.patch("/me/preferences", response_model=UserPreferencesResponse, status_code=status.HTTP_200_OK)
+def update_my_preferences(
+    payload: UpdateUserPreferencesRequest,
+    auth_context: tuple[User, SessionModel] = Depends(get_current_session),
+    _csrf: None = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> UserPreferencesResponse:
+    """Persist notification and privacy preferences for the authenticated user."""
+    user, _session = auth_context
+    merged = dict(user.preferences or {})
+    updates = payload.model_dump(exclude_none=True)
+    merged.update(updates)
+    user.preferences = merged
+    db.commit()
+    return UserPreferencesResponse(
+        security_alerts=bool(merged.get("security_alerts", True)),
+        share_notifications=bool(merged.get("share_notifications", True)),
+        hide_email_in_audits=bool(merged.get("hide_email_in_audits", False)),
+        require_mfa_for_external_shares=bool(merged.get("require_mfa_for_external_shares", False)),
+    )
 
 
 @router.get("/me", response_model=MeResponse)

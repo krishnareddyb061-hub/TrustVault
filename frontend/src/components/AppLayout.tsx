@@ -4,6 +4,7 @@ import { MotionConfig, motion } from 'motion/react'
 import {
   FolderLock,
   HelpCircle,
+  Home,
   KeyRound,
   LayoutDashboard,
   LockKeyhole,
@@ -73,6 +74,17 @@ function SidebarContent({
             Zero-Trust Vault
           </p>
         </div>
+      </div>
+
+      <div className="border-b border-[#1E315C] px-4 py-2">
+        <Link
+          to="/"
+          onClick={onNavigate}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-[#18284D] hover:text-white"
+        >
+          <Home className="size-3.5 text-[#36C5F0]" />
+          <span>Home</span>
+        </Link>
       </div>
 
       <nav aria-label="Workspace navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">

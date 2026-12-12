@@ -185,6 +185,76 @@ export const authApi = {
     const res = await apiClient.get<MeResponse>('/api/auth/me')
     return res.data
   },
+  async changePassword(payload: {
+    current_password: string
+    new_password: string
+  }): Promise<{ message: string; revoked_sessions: number }> {
+    const res = await apiClient.post<{ message: string; revoked_sessions: number }>(
+      '/api/auth/change-password',
+      payload,
+    )
+    return res.data
+  },
+  async mfaEnroll(): Promise<{ secret: string; provisioning_uri: string }> {
+    const res = await apiClient.post<{ secret: string; provisioning_uri: string }>(
+      '/api/auth/mfa/enroll',
+    )
+    return res.data
+  },
+  async mfaVerify(code: string): Promise<{ message: string; mfa_enabled: boolean }> {
+    const res = await apiClient.post<{ message: string; mfa_enabled: boolean }>(
+      '/api/auth/mfa/verify',
+      { code },
+    )
+    return res.data
+  },
+  async listSessions(): Promise<{
+    items: import('@/types/api').AuthSession[]
+    current_session_id: string
+  }> {
+    const res = await apiClient.get<{
+      items: import('@/types/api').AuthSession[]
+      current_session_id: string
+    }>('/api/auth/sessions')
+    return res.data
+  },
+  async revokeSession(sessionId: string): Promise<{ message: string }> {
+    const res = await apiClient.delete<{ message: string }>(`/api/auth/sessions/${sessionId}`)
+    return res.data
+  },
+  async getPreferences(): Promise<{
+    security_alerts: boolean
+    share_notifications: boolean
+    hide_email_in_audits: boolean
+    require_mfa_for_external_shares: boolean
+  }> {
+    const res = await apiClient.get<{
+      security_alerts: boolean
+      share_notifications: boolean
+      hide_email_in_audits: boolean
+      require_mfa_for_external_shares: boolean
+    }>('/api/users/me/preferences')
+    return res.data
+  },
+  async updatePreferences(payload: {
+    security_alerts?: boolean
+    share_notifications?: boolean
+    hide_email_in_audits?: boolean
+    require_mfa_for_external_shares?: boolean
+  }): Promise<{
+    security_alerts: boolean
+    share_notifications: boolean
+    hide_email_in_audits: boolean
+    require_mfa_for_external_shares: boolean
+  }> {
+    const res = await apiClient.patch<{
+      security_alerts: boolean
+      share_notifications: boolean
+      hide_email_in_audits: boolean
+      require_mfa_for_external_shares: boolean
+    }>('/api/users/me/preferences', payload)
+    return res.data
+  },
 }
 
 export const documentsApi = {

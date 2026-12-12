@@ -53,6 +53,50 @@ class LoginRequest(BaseModel):
         return _validate_and_normalize_email(value)
 
 
+class ChangePasswordRequest(BaseModel):
+    """Payload for rotating the authenticated user's Argon2id passphrase."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class MfaEnrollResponse(BaseModel):
+    """TOTP enrollment payload containing base32 secret and otpauth:// URI."""
+
+    secret: str
+    provisioning_uri: str
+
+
+class MfaVerifyRequest(BaseModel):
+    """6-digit TOTP verification payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(..., min_length=6, max_length=8)
+
+
+class UserPreferencesResponse(BaseModel):
+    """Notification and privacy preferences for the authenticated user."""
+
+    security_alerts: bool = True
+    share_notifications: bool = True
+    hide_email_in_audits: bool = False
+    require_mfa_for_external_shares: bool = False
+
+
+class UpdateUserPreferencesRequest(BaseModel):
+    """Partial update payload for user notification and privacy preferences."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    security_alerts: bool | None = None
+    share_notifications: bool | None = None
+    hide_email_in_audits: bool | None = None
+    require_mfa_for_external_shares: bool | None = None
+
+
 class AuthUserResponse(BaseModel):
     """Safe user profile returned to authenticated callers (never exposes password_hash)."""
 
@@ -63,6 +107,7 @@ class AuthUserResponse(BaseModel):
     email: str
     role: str
     is_active: bool
+    mfa_enabled: bool = False
     created_at: datetime
 
 

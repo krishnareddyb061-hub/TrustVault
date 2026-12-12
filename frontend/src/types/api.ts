@@ -13,6 +13,7 @@ export interface AuthUser {
   name: string
   email: string
   role: 'user' | 'admin'
+  mfa_enabled?: boolean
   is_active: boolean
   created_at: string
 }
