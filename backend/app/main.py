@@ -3,9 +3,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+import subprocess
+import sys
 
-from alembic import command
-from alembic.config import Config
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -33,13 +33,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Run Alembic migrations in production and capture the asyncio loop on startup."""
     if settings.environment == "production":
         backend_dir = Path(__file__).resolve().parents[1]
-        alembic_cfg = Config(str(backend_dir / "alembic.ini"))
-        alembic_cfg.set_main_option("script_location", str(backend_dir / "migrations"))
-        alembic_cfg.set_main_option(
-            "sqlalchemy.url",
-            settings.database_url.get_secret_value().replace("%", "%%"),
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=str(backend_dir),
+            check=True,
         )
-        command.upgrade(alembic_cfg, "head")
     notification_broker.capture_loop()
     yield
 
