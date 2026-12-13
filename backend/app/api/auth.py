@@ -39,6 +39,14 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 users_router = APIRouter(prefix="/api/users", tags=["Users"])
 
 
+def _cookie_policy() -> tuple[bool, str]:
+    """Return (secure, samesite) cookie policy; cross-site Vercel->Render requires SameSite=None; Secure."""
+    settings = get_settings()
+    if settings.environment == "production":
+        return True, "none"
+    return settings.cookie_secure, settings.cookie_samesite
+
+
 def _set_auth_cookies(
     response: Response,
     *,
@@ -47,39 +55,41 @@ def _set_auth_cookies(
 ) -> None:
     """Issue transient browser-session cookies (no Max-Age/Expires persistence across restarts)."""
     settings = get_settings()
+    secure, samesite = _cookie_policy()
     response.set_cookie(
         key=settings.session_cookie_name,
         value=raw_session_token,
         path="/",
         httponly=True,
-        secure=settings.cookie_secure,
-        samesite=settings.cookie_samesite,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
     )
     response.set_cookie(
         key=settings.csrf_cookie_name,
         value=csrf_token,
         path="/",
         httponly=False,
-        secure=settings.cookie_secure,
-        samesite=settings.cookie_samesite,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
     )
 
 
 def _clear_auth_cookies(response: Response) -> None:
     settings = get_settings()
+    secure, samesite = _cookie_policy()
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
         httponly=True,
-        secure=settings.cookie_secure,
-        samesite=settings.cookie_samesite,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
     )
     response.delete_cookie(
         key=settings.csrf_cookie_name,
         path="/",
         httponly=False,
-        secure=settings.cookie_secure,
-        samesite=settings.cookie_samesite,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
     )
 
 
@@ -99,13 +109,14 @@ def get_csrf_token(
             session_id = existing.id
 
     csrf_token = generate_csrf_token(session_id=session_id)
+    secure, samesite = _cookie_policy()
     response.set_cookie(
         key=settings.csrf_cookie_name,
         value=csrf_token,
         path="/",
         httponly=False,
-        secure=settings.cookie_secure,
-        samesite=settings.cookie_samesite,
+        secure=secure,
+        samesite=samesite,  # type: ignore[arg-type]
     )
     return CsrfTokenResponse(csrf_token=csrf_token)
 

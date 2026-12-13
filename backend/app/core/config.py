@@ -45,7 +45,10 @@ class Settings(BaseSettings):
     session_cookie_name: str = Field(default="tv_session", alias="SESSION_COOKIE_NAME")
     csrf_cookie_name: str = Field(default="tv_csrf", alias="CSRF_COOKIE_NAME")
     cookie_secure: bool = Field(default=True, alias="COOKIE_SECURE")
-    cookie_samesite: Literal["lax", "strict"] = Field(default="lax", alias="COOKIE_SAMESITE")
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(
+        default="lax",
+        alias="COOKIE_SAMESITE",
+    )
 
     # Argon2id password hashing parameters
     argon2_time_cost: int = Field(default=3, alias="ARGON2_TIME_COST", ge=1)
@@ -89,7 +92,7 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """Return validated CORS origins as a stripped list (never wildcard)."""
         return [
-            origin.strip()
+            origin.strip().rstrip("/")
             for origin in self.cors_allowed_origins.split(",")
             if origin.strip() and origin.strip() != "*"
         ]
