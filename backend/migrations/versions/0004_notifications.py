@@ -18,6 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Create recipient-scoped notifications table with indexes and consistency constraints."""
+    op.execute("GRANT REFERENCES ON TABLE users, documents, document_shares TO CURRENT_USER;")
     op.create_table(
         "notifications",
         sa.Column(
@@ -86,6 +87,17 @@ def upgrade() -> None:
         "notifications",
         ["recipient_id", "is_read", sa.literal_column("created_at DESC")],
         unique=False,
+    )
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trustvault_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE notifications TO trustvault_app;
+            END IF;
+        END
+        $$;
+        """
     )
 
 
