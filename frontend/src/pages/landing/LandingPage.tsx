@@ -270,42 +270,39 @@ export function LandingPage() {
               transition={{ duration: 0.35 }}
               className="space-y-6 lg:col-span-6"
             >
-              <Badge
-                variant="outline"
-                className="border-[#36C5F0]/40 bg-[#18284D] px-3 py-1 text-xs font-semibold text-[#36C5F0]"
-              >
+              <div className="inline-flex max-w-full flex-wrap justify-center rounded-2xl border border-[#36C5F0]/40 bg-[#18284D] px-4 py-1.5 text-center text-xs font-semibold text-[#36C5F0] sm:rounded-full sm:text-sm">
                 Share with confidence. Control with precision. Prove every action.
-              </Badge>
-              <h1 className="text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl">
+              </div>
+              <h1 className="break-words text-3xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
                 Your Documents. Your Rules.{' '}
                 <span className="text-[#36C5F0]">Complete Control.</span>
               </h1>
-              <p className="max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
+              <p className="max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base lg:text-lg">
                 Share confidential documents securely, control every permission, monitor every interaction, and revoke access whenever you need.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link to={isAuthenticated ? '/dashboard' : '/register'}>
+              <div className="flex w-full flex-col gap-3 pt-1 sm:w-auto sm:flex-row sm:items-center">
+                <Link to={isAuthenticated ? '/dashboard' : '/register'} className="w-full sm:w-auto">
                   <Button
                     size="lg"
-                    className="h-12 rounded-xl bg-[#3157D5] px-6 text-sm font-semibold text-white shadow-lg shadow-[#3157D5]/30 hover:bg-[#2748B5]"
+                    className="h-12 w-full rounded-xl bg-[#3157D5] px-6 text-sm font-semibold text-white shadow-lg shadow-[#3157D5]/30 hover:bg-[#2748B5] sm:w-auto"
                   >
                     {isAuthenticated ? 'Go to Vault Dashboard' : 'Get Started'}
                     <ArrowRight className="ml-2 size-4" />
                   </Button>
                 </Link>
-                <a href="#security-arch">
+                <a href="#security-arch" className="w-full sm:w-auto">
                   <Button
                     size="lg"
                     variant="outline"
-                    className="h-12 rounded-xl border-[#334E88] bg-[#18284D]/70 px-6 text-sm font-semibold text-white hover:bg-[#1E315C]"
+                    className="h-12 w-full rounded-xl border-[#334E88] bg-[#18284D]/70 px-6 text-sm font-semibold text-white hover:bg-[#1E315C] sm:w-auto"
                   >
                     Explore Security
                   </Button>
                 </a>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 border-t border-[#1E315C] pt-6 text-xs text-slate-300">
+              <div className="grid w-full grid-cols-1 gap-4 border-t border-[#1E315C] pt-6 text-xs text-slate-300 sm:grid-cols-3">
                 <div>
                   <p className="text-base font-bold text-white">Private R2</p>
                   <p>Zero public object URLs</p>
