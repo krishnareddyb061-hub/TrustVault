@@ -2,9 +2,6 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
-import subprocess
-import sys
 
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,14 +27,7 @@ configure_logging(settings.log_level)
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Run Alembic migrations in production and capture the asyncio loop on startup."""
-    if settings.environment == "production":
-        backend_dir = Path(__file__).resolve().parents[1]
-        subprocess.run(
-            [sys.executable, "-m", "alembic", "upgrade", "head"],
-            cwd=str(backend_dir),
-            check=True,
-        )
+    """Capture the asyncio loop on startup."""
     notification_broker.capture_loop()
     yield
 

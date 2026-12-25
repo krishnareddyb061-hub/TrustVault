@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     )
 
     # Argon2id password hashing parameters
-    argon2_time_cost: int = Field(default=3, alias="ARGON2_TIME_COST", ge=1)
+    argon2_time_cost: int = Field(default=2, alias="ARGON2_TIME_COST", ge=1)
     argon2_memory_cost: int = Field(default=65536, alias="ARGON2_MEMORY_COST", ge=8192)
     argon2_parallelism: int = Field(default=1, alias="ARGON2_PARALLELISM", ge=1)
 
